@@ -1,0 +1,68 @@
+# Manual destroy of one environment. Guarded by:
+#   1. Must be dispatched from main.
+#   2. Must type the environment name to confirm.
+#   3. A destroy plan is generated and published to the run summary.
+#   4. The destroy only runs after approval on the environment's required reviewers.
+name: destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to DESTROY (its folder name under environments/)
+        type: string
+        required: true
+      confirm:
+        description: Type the environment name again to confirm
+        type: string
+        required: true
+
+# Shared with deploy-<env>.yml: only one run touches an environment at a time, and none is cancelled mid-run.
+concurrency:
+  group: terraform-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    outputs:
+      config_variable: ${{ steps.check.outputs.config_variable }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check branch and confirmation
+        id: check
+        env:
+          TARGET: ${{ inputs.environment }}
+          CONFIRM: ${{ inputs.confirm }}
+          VARS: ${{ toJSON(vars) }}
+        run: |
+          if ! [[ "$TARGET" =~ ^[a-z0-9-]{1,20}$ ]] || [ ! -d "environments/${TARGET}/tfpipeline" ]; then
+            echo "::error::'${TARGET}' is not an environment (no environments/${TARGET}/tfpipeline folder)."; exit 1
+          fi
+          var="AZURE_ENV_$(tr 'a-z-' 'A-Z_' <<< "$TARGET")"
+          if ! jq -e --arg v "$var" 'has($v)' <<< "$VARS" >/dev/null; then
+            echo "::error::The ${var} variable is missing: environments/${TARGET}/tfpipeline hasn't been applied."; exit 1
+          fi
+          echo "config_variable=${var}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Destroy must be run from main (got ${GITHUB_REF})."; exit 1
+          fi
+          if [ "$CONFIRM" != "$TARGET" ]; then
+            echo "::error::Confirmation '${CONFIRM}' does not match environment '${TARGET}'."; exit 1
+          fi
+          echo "Destroy of '${TARGET}' requested by ${GITHUB_ACTOR}. A destroy plan will be produced and requires approval." >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    name: ${{ inputs.environment }}
+    needs: guard
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: ${{ inputs.environment }}
+      config_variable: ${{ needs.guard.outputs.config_variable }}
+      destroy: true
