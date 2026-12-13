@@ -1,0 +1,41 @@
+# Pipeline for the "dev" environment: plan -> approval -> apply.
+# Generated from environments/dev/tfpipeline (output deploy_workflow). The logic lives in _terraform.yml;
+# this file only says when it runs. To change the trigger, change deploy_on_module_changes there and re-generate it.
+name: deploy-dev
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "environments/dev/azure/**"
+      - "modules/**"
+  workflow_dispatch:
+
+# Shared with destroy.yml: only one run touches this environment at a time, and none is cancelled mid-run.
+# GitHub keeps only ONE pending run per group: a newer run cancels the one already pending.
+concurrency:
+  group: terraform-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only deploy from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Deployments must run from main (got ${GITHUB_REF})."
+          exit 1
+
+  deploy:
+    name: dev
+    needs: guard
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: dev
+      config_variable: AZURE_ENV_DEV
