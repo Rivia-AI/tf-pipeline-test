@@ -2,7 +2,7 @@
 # approvers, its settings variable and its required check. An admin applies this folder (see README.md); the
 # pipeline itself never does, so it never gets rights to create identities or change approvers.
 module "pipeline" {
-  source = "git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=feature/create-repo-from-template"
+  source = "git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=14ed8515ec32f96b6461c7cbd8f0e2524971a5e0" # feature/create-repo-from-template (test build)
 
   environment     = "dev"
   subscription_id = "1dccf4ae-be4c-4de3-890f-76235436bfe6"
